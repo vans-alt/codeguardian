@@ -5,3 +5,5 @@ This small Flask-style app contains known defects recorded in
 
 Push this folder to its own GitHub repository to test the PR gate.
 All credentials in it are fake.
+
+More documentation.
