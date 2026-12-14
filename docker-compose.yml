@@ -1,0 +1,63 @@
+# Run all 9 services locally (Phase 9 checkpoint): docker compose up --build
+# Orchestrator API: http://localhost:8080  (docs at http://localhost:8080/docs)
+# Settings come from .env (copy .env.example). Without AOAI_* the agents run in tools-only mode.
+x-common: &common
+  env_file: .env
+  restart: unless-stopped
+  environment: &env
+    LOCAL_INPROCESS: "false"
+    LOCAL_DATA_DIR: /data
+    REPO_MCP_URL: http://repo-mcp:8000/mcp
+    ANALYSIS_MCP_URL: http://analysis-mcp:8000/mcp
+    GITHUB_MCP_URL: http://github-mcp:8000/mcp
+    SCANNER_A2A_URL: http://scanner-agent:8000
+    VALIDATOR_A2A_URL: http://validator-agent:8000
+    REPORT_A2A_URL: http://report-agent:8000
+    REPORT_VALIDATOR_A2A_URL: http://report-validator-agent:8000
+    PRGATE_A2A_URL: http://pr-gate-agent:8000
+    ALLOW_LOCAL_REPOS: "true"   # lets you scan /repos/seeded_repo below
+  volumes:
+    - cgdata:/data
+
+x-repos: &repos
+  - cgdata:/data
+  - ./evaluation/seeded_repo:/repos/seeded_repo:ro
+
+services:
+  repo-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/repo_mcp/Dockerfile }
+    volumes: *repos
+  analysis-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/analysis_mcp/Dockerfile }
+    volumes: *repos
+  github-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/github_mcp/Dockerfile }
+  scanner-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/scanner_agent/Dockerfile }
+  validator-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/validator_agent/Dockerfile }
+  report-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/report_agent/Dockerfile }
+  report-validator-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/report_validator_agent/Dockerfile }
+  pr-gate-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/pr_gate_agent/Dockerfile }
+  orchestrator:
+    <<: *common
+    build: { context: ., dockerfile: services/orchestrator/Dockerfile }
+    ports: ["8080:8000"]
+    environment:
+      <<: *env
+      PUBLIC_BASE_URL: http://localhost:8080
+    depends_on: [repo-mcp, analysis-mcp, github-mcp, scanner-agent, validator-agent, report-agent, report-validator-agent, pr-gate-agent]
+
+volumes:
+  cgdata:

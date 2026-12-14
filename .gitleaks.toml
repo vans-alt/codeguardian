@@ -1,0 +1,8 @@
+# The project follows its own rules: Gitleaks runs in pre-commit.
+# The seeded test repository contains FAKE secrets on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Deliberately vulnerable evaluation fixtures"
+paths = ['''evaluation/seeded_repo/''']

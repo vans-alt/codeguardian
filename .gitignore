@@ -1,0 +1,15 @@
+.env
+.env.azure
+*.pem
+infra/.deploy-state.json
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/
+data-tests/
+work/
+work-tests/
+evaluation/results.csv

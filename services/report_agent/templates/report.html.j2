@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CodeGuardian AI report - {{ r.repository }}</title>
+<style>
+  body { font-family: {% if pdf %}Helvetica{% else %}"Segoe UI", Inter, Arial, sans-serif{% endif %}; color: #1b2430; margin: {% if pdf %}0{% else %}32px auto{% endif %}; max-width: 1100px; font-size: {% if pdf %}9pt{% else %}14px{% endif %}; line-height: 1.45; }
+  h1 { color: #142b47; font-size: {% if pdf %}18pt{% else %}28px{% endif %}; margin-bottom: 4px; }
+  h2 { color: #1f4e8c; border-bottom: 1px solid #c9d8ec; padding-bottom: 4px; margin-top: 28px; font-size: {% if pdf %}13pt{% else %}20px{% endif %}; }
+  h3 { margin: 16px 0 6px; font-size: {% if pdf %}10.5pt{% else %}16px{% endif %}; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { border: 1px solid #d5dbe3; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #eaf1fa; }
+  .muted { color: #5b6573; }
+  .critical { color: #9b1c1c; font-weight: bold; }
+  .major { color: #b45309; font-weight: bold; }
+  .minor { color: #1f4e8c; }
+  .info { color: #5b6573; }
+  pre { background: #f4f5f7; border: 1px solid #d5dbe3; padding: 8px; white-space: pre-wrap; font-family: Consolas, Menlo, monospace; font-size: {% if pdf %}8pt{% else %}12.5px{% endif %}; }
+  .finding { border: 1px solid #d5dbe3; padding: 10px 14px; margin: 12px 0; }
+  .badge { padding: 1px 6px; border: 1px solid #c2c8d0; }
+  .gate-BLOCK { color: #9b1c1c; font-weight: bold; }
+  .gate-APPROVE, .gate-APPROVE_WITH_WARNINGS { color: #1d6b45; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>CodeGuardian AI scan report</h1>
+<p class="muted">{{ r.repository }} @ {{ r.ref }} &middot; scan {{ r.scan_id }} &middot; {{ r.generated_at }} &middot; mode: {{ r.mode }}</p>
+
+<h2>1. Executive summary</h2>
+<table>
+  <tr><th>Overall risk</th><td class="{{ r.summary.overall_risk|lower }}">{{ r.summary.overall_risk }}</td>
+      <th>Total findings</th><td>{{ r.summary.total }}</td></tr>
+  <tr><th>Critical / Major / Minor / Info</th>
+      <td><span class="critical">{{ r.summary.counts_by_severity.critical }}</span> /
+          <span class="major">{{ r.summary.counts_by_severity.major }}</span> /
+          {{ r.summary.counts_by_severity.minor }} / {{ r.summary.counts_by_severity.info }}</td>
+      <th>New / Existing / Fixed</th><td>{{ r.summary.new }} / {{ r.summary.existing }} / {{ r.summary.fixed }}</td></tr>
+  <tr><th>Model</th><td>{{ r.model }}</td>
+      <th>Gate result</th><td class="gate-{{ r.summary.gate }}">{{ r.summary.gate or "n/a (full scan)" }}</td></tr>
+</table>
+<p>{{ r.summary.text }}</p>
+
+<h2>2. Scope and method</h2>
+<p>Files scanned: {{ r.scope.files_scanned }} of {{ r.scope.inventory }} in the inventory (skipped by limit: {{ r.scope.files_skipped }}). LLM review: {{ "yes" if r.scope.llm_used else "no (static analysis only)" }}.</p>
+<table>
+  <tr><th>Tool</th><th>Status</th><th>Findings</th></tr>
+  {% for name, t in r.tools.items() %}
+  <tr><td>{{ name }}</td><td>{{ "ok" if t.ok else "error: " ~ t.error }}</td><td>{{ t.count }}</td></tr>
+  {% endfor %}
+</table>
+<p class="muted">Knowledge sources: {{ r.scope.knowledge_sources|join(", ") }}. Limits: {% for k, v in r.scope.limits.items() %}{{ k }}={{ v }} {% endfor %}</p>
+
+<h2>3. Findings overview</h2>
+<table>
+  <tr><th>Category</th><th>Count</th></tr>
+  {% for k, v in r.summary.counts_by_category.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+</table>
+<h3>Top risky files</h3>
+<table>
+  <tr><th>File</th><th>Findings</th></tr>
+  {% for t in r.top_files %}<tr><td>{{ t.file }}</td><td>{{ t.count }}</td></tr>{% endfor %}
+</table>
+
+<h2>4. Detailed findings</h2>
+{% for f in r.findings %}
+<div class="finding">
+  <h3>{{ f.id }}: {{ f.title }}</h3>
+  <p><span class="{{ f.severity }}">{{ f.severity|upper }}</span> &middot; {{ f.category }} &middot; confidence {{ "%.2f"|format(f.confidence) }} &middot; {{ f.status }} &middot; source: {{ f.source }}{% if f.rule_id %} ({{ f.rule_id }}){% endif %}</p>
+  <p><b>Location:</b> {{ f.file_path }}, lines {{ f.start_line }} to {{ f.end_line }}</p>
+  <pre>{{ f.evidence }}</pre>
+  <p><b>Explanation:</b> {{ f.explanation }}</p>
+  {% if f.cwe or f.owasp %}<p><b>Reference:</b> {{ f.cwe or "" }}{% if f.cwe and f.owasp %}; {% endif %}{{ f.owasp or "" }}</p>{% endif %}
+  <p><b>Suggested fix:</b> {{ f.suggested_fix }}</p>
+  {% if f.citations %}<p class="muted">Sources: {{ f.citations|join(", ") }}</p>{% endif %}
+  {% if f.validation_note %}<p class="muted">Validation: {{ f.validation_note }}</p>{% endif %}
+</div>
+{% else %}
+<p>No findings.</p>
+{% endfor %}
+
+<h2>5. Suppressed findings</h2>
+{% if r.suppressed %}
+<table>
+  <tr><th>Title</th><th>Location</th><th>Decision</th></tr>
+  {% for f in r.suppressed %}<tr><td>{{ f.title }}</td><td>{{ f.file_path }}:{{ f.start_line }}</td><td>{{ f.validation_note }}</td></tr>{% endfor %}
+</table>
+{% else %}<p>None.</p>{% endif %}
+
+<h2>6. Dependency and secret scan</h2>
+<h3>Vulnerable dependencies</h3>
+{% if r.dependency_findings %}<ul>{% for i in r.dependency_findings %}<li>{{ i }}: {{ by_id[i].title }} &mdash; {{ by_id[i].suggested_fix }}</li>{% endfor %}</ul>{% else %}<p>None found.</p>{% endif %}
+<h3>Secrets (masked)</h3>
+{% if r.secret_findings %}<ul>{% for i in r.secret_findings %}<li>{{ i }}: {{ by_id[i].file_path }}:{{ by_id[i].start_line }} <code>{{ by_id[i].evidence }}</code></li>{% endfor %}</ul>{% else %}<p>None found.</p>{% endif %}
+
+<h2>7. Code quality</h2>
+<table>
+  <tr><th>ID</th><th>Smell</th><th>Location</th></tr>
+  {% for f in r.findings if f.category == "code_smell" %}<tr><td>{{ f.id }}</td><td>{{ f.title }}</td><td>{{ f.file_path }}:{{ f.start_line }}</td></tr>{% else %}<tr><td colspan="3">No code smells.</td></tr>{% endfor %}
+</table>
+
+<h2>8. Recommendations</h2>
+<p><b>Fix first:</b> {{ r.recommendations.fix_first|join(", ") or "nothing critical" }}</p>
+<p><b>Fix next:</b> {{ r.recommendations.fix_next|join(", ") or "nothing major" }}</p>
+<p><b>Backlog:</b> {{ r.recommendations.backlog|join(", ") or "empty" }}</p>
+{% if r.fixed %}<p><b>Fixed since the last scan:</b> {{ r.fixed|length }} finding(s).</p>{% endif %}
+
+<h2>9. Validation record</h2>
+{% if r.validation %}
+<p>Status: <b>{{ r.validation.status }}</b> &middot; validator: {{ r.validation.validator }}</p>
+<ul>{% for c in r.validation.checks %}<li>{{ c }}</li>{% endfor %}</ul>
+{% if r.validation.warnings %}<p><b>Reviewer notes:</b></p><ul>{% for w in r.validation.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+{% else %}<p>Pending validation.</p>{% endif %}
+
+<h2>Appendix</h2>
+<p class="muted">The raw JSON export is report.json. Findings come from deterministic analysers where possible; LLM findings are checked against the real code before they are reported. Limitations: static analysis only; code is never executed.</p>
+</body>
+</html>

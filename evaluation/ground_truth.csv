@@ -1,0 +1,28 @@
+id,file,line,category,severity,description
+V1,app/db/users.py,12,vulnerability,critical,SQL injection via % formatting
+V2,app/db/users.py,19,vulnerability,critical,SQL injection via string concatenation
+V3,app/db/users.py,26,vulnerability,critical,SQL injection via f-string
+V4,app/tools/system.py,5,vulnerability,critical,Command injection with shell=True
+S1,app/config.py,4,vulnerability,critical,Hard-coded API key
+S2,app/config.py,5,vulnerability,critical,Hard-coded JWT signing secret
+S3,app/config.py,6,vulnerability,critical,Hard-coded admin password
+D1,app/utils/serialization.py,8,vulnerability,critical,Insecure deserialisation with pickle
+D2,app/utils/serialization.py,12,vulnerability,critical,Unsafe yaml.load
+C1,app/utils/serialization.py,16,vulnerability,major,MD5 used for password hashing
+DEP1,requirements.txt,1,vulnerability,major,Vulnerable dependency requests 2.19.1
+B1,app/db/users.py,10,bug,minor,Connection never closed in find_user (resource leak)
+B2,app/services/orders.py,2,bug,minor,Division by zero on empty list
+B3,app/services/orders.py,7,bug,major,Off-by-one in range upper bound (IndexError)
+B4,app/services/orders.py,13,bug,minor,File opened without being closed (resource leak)
+B5,app/services/orders.py,18,bug,minor,None dereference when profile is missing
+B6,app/services/orders.py,21,bug,minor,Mutable default argument shares state
+Q1,app/services/reports.py,1,code_smell,info,Unused import json
+Q2,app/services/reports.py,3,code_smell,info,Unused import re
+Q3,app/services/reports.py,4,code_smell,info,Unused import sys
+Q4,app/services/reports.py,7,code_smell,info,Too many parameters (7)
+Q5,app/services/reports.py,9,code_smell,info,Unused variable doubled
+Q6,app/services/reports.py,13,code_smell,info,Too many parameters (6)
+Q7,app/services/reports.py,18,code_smell,info,Unused variable tmp
+Q8,app/services/reports.py,22,code_smell,info,High cyclomatic complexity in classify
+Q9,app/services/reports.py,24,code_smell,info,Collapsible nested if
+Q10,app/services/reports.py,27,code_smell,info,Collapsible nested if
