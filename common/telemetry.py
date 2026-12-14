@@ -26,6 +26,9 @@ def setup(service: str) -> logging.Logger:
                 configure_azure_monitor(connection_string=conn, logger_name="codeguardian")
             except Exception as exc:  # pragma: no cover - optional dependency
                 logging.getLogger(__name__).warning("Application Insights not enabled: %s", exc)
+        # the Azure SDKs log every HTTP request at INFO; keep only their warnings
+        for noisy in ("azure", "azure.core.pipeline.policies.http_logging_policy", "azure.cosmos", "httpx", "urllib3"):
+            logging.getLogger(noisy).setLevel(logging.WARNING)
         _configured = True
     return logging.getLogger("codeguardian")
 

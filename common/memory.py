@@ -54,8 +54,16 @@ class _CosmosBackend:
         from azure.cosmos import CosmosClient
 
         s = get_settings()
-        cred = s.cosmos_key or get_credential()
-        db = CosmosClient(s.cosmos_endpoint, credential=cred).get_database_client(s.cosmos_db)
+        client = CosmosClient(s.cosmos_endpoint, credential=s.cosmos_key or get_credential())
+        if s.cosmos_key:
+            # key access may create what is missing (Entra ID data roles cannot)
+            from azure.cosmos import PartitionKey
+
+            db = client.create_database_if_not_exists(s.cosmos_db)
+            for name in CONTAINERS:
+                db.create_container_if_not_exists(id=name, partition_key=PartitionKey(path="/repo"))
+        else:
+            db = client.get_database_client(s.cosmos_db)
         self.c = {name: db.get_container_client(name) for name in CONTAINERS}
 
     def upsert(self, c: str, item: dict) -> None:

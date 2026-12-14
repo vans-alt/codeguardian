@@ -55,6 +55,7 @@ class Settings:
     cosmos_db: str
     cosmos_key: str
     blob_account_url: str
+    blob_connection_string: str
     report_container: str
     # GitHub
     webhook_secret: str
@@ -113,6 +114,7 @@ def get_settings() -> Settings:
         cosmos_db=_s("COSMOS_DB", "codeguardian"),
         cosmos_key=_s("COSMOS_KEY"),
         blob_account_url=_s("BLOB_ACCOUNT_URL"),
+        blob_connection_string=_s("BLOB_CONNECTION_STRING"),
         report_container=_s("REPORT_CONTAINER", "reports"),
         webhook_secret=_s("WEBHOOK_SECRET"),
         github_app_id=_s("GITHUB_APP_ID"),
