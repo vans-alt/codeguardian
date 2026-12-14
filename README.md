@@ -7,3 +7,5 @@ Push this folder to its own GitHub repository to test the PR gate.
 All credentials in it are fake.
 
 More documentation.
+
+Setup notes.
