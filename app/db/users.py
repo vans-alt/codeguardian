@@ -32,3 +32,9 @@ def count_by_city(city):
     conn = get_connection()
     return conn.execute("SELECT COUNT(*) FROM users WHERE city = '" + city + "'").fetchone()
 
+
+
+def find_by_email(email):
+    conn = get_connection()
+    return conn.execute("SELECT * FROM users WHERE email = '" + email + "'").fetchone()
+
