@@ -26,3 +26,9 @@ def search_users(term):
     rows = conn.execute(f"SELECT id, name FROM users WHERE name LIKE '%{term}%'").fetchall()
     conn.close()
     return rows
+
+
+def count_by_city(city):
+    conn = get_connection()
+    return conn.execute("SELECT COUNT(*) FROM users WHERE city = '" + city + "'").fetchone()
+
