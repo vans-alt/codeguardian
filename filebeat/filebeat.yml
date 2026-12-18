@@ -1,0 +1,27 @@
+# Filebeat: reads the stdout/stderr log files of every Docker container on this VM
+# and ships them to Logstash. Container name and Compose service name are added.
+filebeat.inputs:
+  - type: filestream
+    id: docker-containers
+    paths:
+      - /var/lib/docker/containers/*/*.log
+    prospector.scanner.symlinks: true
+    parsers:
+      - container: ~
+
+processors:
+  - add_docker_metadata:
+      host: "unix:///var/run/docker.sock"
+  # don't ship the ELK stack's own (very chatty) logs
+  - drop_event:
+      when:
+        or:
+          - equals: { container.labels.com_docker_compose_service: "elasticsearch" }
+          - equals: { container.labels.com_docker_compose_service: "logstash" }
+          - equals: { container.labels.com_docker_compose_service: "kibana" }
+          - equals: { container.labels.com_docker_compose_service: "filebeat" }
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.level: warning

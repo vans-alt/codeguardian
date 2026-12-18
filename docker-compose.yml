@@ -1,9 +1,16 @@
-# Run all 9 services locally (Phase 9 checkpoint): docker compose up --build
-# Orchestrator API: http://localhost:8080  (docs at http://localhost:8080/docs)
+# Run all 9 services + monitoring: docker compose up -d --build
+# Orchestrator API: http://<host>:8080  (docs at /docs)
+# Prometheus: http://<host>:9090   Grafana: http://<host>:3000 (admin / GRAFANA_ADMIN_PASSWORD)
+# Kibana (logs): http://<host>:5601   Jaeger (traces): http://<host>:16686   Alertmanager: http://<host>:9093
+# Before the first start on the VM:  sudo sysctl -w vm.max_map_count=262144   (needed by Elasticsearch)
+#                                    and put your Slack webhook URL in .env (SLACK_WEBHOOK_URL=...)
 # Settings come from .env (copy .env.example). Without AOAI_* the agents run in tools-only mode.
 x-common: &common
   env_file: .env
   restart: unless-stopped
+  logging:              # json-file = the format Filebeat reads (/var/lib/docker/containers/*/*.log)
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
   environment: &env
     LOCAL_INPROCESS: "false"
     LOCAL_DATA_DIR: /data
@@ -16,6 +23,8 @@ x-common: &common
     REPORT_VALIDATOR_A2A_URL: http://report-validator-agent:8000
     PRGATE_A2A_URL: http://pr-gate-agent:8000
     ALLOW_LOCAL_REPOS: "true"   # lets you scan /repos/seeded_repo below
+    LOG_FORMAT: json                                # one JSON log line with trace_id -> ELK
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318  # traces -> Jaeger
   volumes:
     - cgdata:/data
 
@@ -53,11 +62,146 @@ services:
   orchestrator:
     <<: *common
     build: { context: ., dockerfile: services/orchestrator/Dockerfile }
-    ports: ["8080:8000"]
+    ports: ["${ORCHESTRATOR_PORT:-8080}:8000"]   # set ORCHESTRATOR_PORT in .env if 8080 is taken
     environment:
       <<: *env
-      PUBLIC_BASE_URL: http://localhost:8080
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}   # set to http://<vm-ip>:8080 in .env on the VM
     depends_on: [repo-mcp, analysis-mcp, github-mcp, scanner-agent, validator-agent, report-agent, report-validator-agent, pr-gate-agent]
+
+
+  # ---------- Monitoring (Phase 16): Prometheus + Grafana ----------
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./prometheus:/etc/prometheus:ro          # prometheus.yml + alerts.yml
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  node-exporter:            # VM CPU, memory, disk
+    image: prom/node-exporter:v1.9.1
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro          # on a Linux VM you may use /:/host:ro,rslave (Docker Desktop rejects rslave)
+    pid: host
+    restart: unless-stopped
+
+  cadvisor:                 # CPU and memory per container
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    privileged: true
+    devices: [/dev/kmsg]
+    restart: unless-stopped
+
+  # ---------- Alerts to Slack ----------
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    environment:
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    # write the webhook from .env into a file Alertmanager reads, then start Alertmanager
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '%s' "$${SLACK_WEBHOOK_URL:-https://hooks.slack.com/services/NOT/CONFIGURED}" > /alertmanager/slack_webhook_url &&
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports: ["9093:9093"]
+    restart: unless-stopped
+
+  blackbox:                 # health-checks containers that have no /metrics (MCP servers, ELK, ...)
+    image: prom/blackbox-exporter:v0.25.0
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    restart: unless-stopped
+
+  # ---------- Traces ----------
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "20000"
+    ports: ["16686:16686"]   # Jaeger UI
+    restart: unless-stopped
+
+  # ---------- Logs: ELK (Elasticsearch, Logstash, Kibana) + Filebeat ----------
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"   # no login: keep port 9200 closed, open only Kibana to your IP
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    mem_limit: 2g
+    restart: unless-stopped
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.17.0
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      XPACK_MONITORING_ENABLED: "false"
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on: [elasticsearch]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports: ["5601:5601"]
+    depends_on: [elasticsearch]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  kibana-setup:             # runs once: creates the "CodeGuardian logs" data view and saved searches
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sh", "/setup.sh"]
+    volumes:
+      - ./kibana/setup.sh:/setup.sh:ro
+    depends_on: [kibana]
+    restart: "no"
+
+  filebeat:                 # ships every container's logs to Logstash
+    image: docker.elastic.co/beats/filebeat:8.17.0
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [logstash]
+    restart: unless-stopped
 
 volumes:
   cgdata:
+  prometheus-data:
+  grafana-data:
+  alertmanager-data:
+  es-data:

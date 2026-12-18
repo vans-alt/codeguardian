@@ -21,6 +21,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 
 from .config import get_settings
+from .metrics import instrument
 
 log = logging.getLogger("codeguardian.a2a")
 Skill = Callable[[dict], Awaitable[dict]]
@@ -66,6 +67,7 @@ def _task(task_id: str, context_id: str, state: str, data: dict | None = None, e
 
 def create_a2a_app(name: str, description: str, skills: dict[str, tuple[Skill, str]]) -> FastAPI:
     app = FastAPI(title=name, description=description)
+    instrument(app)  # Prometheus: GET /metrics
 
     def card(request: Request) -> dict:
         return build_agent_card(name, description, str(request.base_url).rstrip("/"), skills)

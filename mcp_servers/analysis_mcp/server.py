@@ -21,6 +21,9 @@ from common.security import safe_join
 
 from . import normalisers as norm
 
+from common.telemetry import serve_mcp, setup  # noqa: E402  JSON logs with trace ids (ELK)
+
+setup("analysis-mcp")
 mcp = FastMCP("analysis-mcp", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), stateless_http=True, json_response=True)
 
 RULES_DIR = Path(__file__).resolve().parent / "rules"
@@ -183,4 +186,4 @@ except Exception:  # pragma: no cover
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    serve_mcp(mcp)  # streamable HTTP; traced when OTEL_EXPORTER_OTLP_ENDPOINT is set

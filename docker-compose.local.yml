@@ -1,0 +1,30 @@
+# Run the whole stack WITHOUT Azure (for a local demo when the Azure resources are deleted or offline).
+# Storage goes to JSON files in the cgdata volume, the RAG uses local keyword search, and the agents
+# run in tools-only mode (Semgrep, Bandit, Ruff, pip-audit, Gitleaks; no LLM).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#
+# Values set here override the ones from .env (env_file) for the 9 CodeGuardian services.
+x-no-azure: &no-azure
+  environment:
+    AOAI_ENDPOINT: ""
+    AOAI_API_KEY: ""
+    SEARCH_ENDPOINT: ""
+    SEARCH_API_KEY: ""
+    COSMOS_ENDPOINT: ""
+    COSMOS_KEY: ""
+    BLOB_ACCOUNT_URL: ""
+    BLOB_CONNECTION_STRING: ""
+    FOUNDRY_PROJECT_ENDPOINT: ""
+    APPLICATIONINSIGHTS_CONNECTION_STRING: ""
+
+services:
+  repo-mcp: *no-azure
+  analysis-mcp: *no-azure
+  github-mcp: *no-azure
+  scanner-agent: *no-azure
+  validator-agent: *no-azure
+  report-agent: *no-azure
+  report-validator-agent: *no-azure
+  pr-gate-agent: *no-azure
+  orchestrator: *no-azure

@@ -177,8 +177,8 @@ async def publish(state: ScanState) -> dict:
         "scan_id": state["scan_id"], "repo": state["repo"], "mode": state["mode"], "repo_url": state["repo_url"],
         "ref": state["ref"], "pr": state.get("pr"), "status": "awaiting_review" if awaiting else "completed",
         "decision": gate, "summary": report["summary"], "links": links, "finished_at": now_iso()})
-    event("scan_published", scan_id=state["scan_id"], mode=state["mode"], total=report["summary"]["total"],
-          decision=(gate or {}).get("decision"))
+    event("scan_published", scan_id=state["scan_id"], mode=state["mode"], repo=state["repo"],
+          total=report["summary"]["total"], decision=(gate or {}).get("decision"))
     return {"report": report}
 
 
@@ -216,7 +216,8 @@ async def fail_closed(state: dict, reason: str) -> dict:
         "scan_id": state["scan_id"], "repo": state.get("repo"), "mode": state.get("mode"),
         "repo_url": state.get("repo_url"), "ref": state.get("ref"), "pr": state.get("pr"),
         "status": "failed", "decision": d, "error": reason[:2000], "finished_at": now_iso()})
-    event("scan_failed", scan_id=state.get("scan_id"), reason=reason[:300])
+    event("scan_failed", scan_id=state.get("scan_id"), mode=state.get("mode"), repo=state.get("repo"),
+          reason=reason[:300])
     return d
 
 

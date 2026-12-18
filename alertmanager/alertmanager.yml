@@ -1,0 +1,24 @@
+# Alertmanager: receives alerts from Prometheus and posts them to Slack.
+# The Slack webhook URL comes from SLACK_WEBHOOK_URL in .env: docker-compose.yml writes it to
+# /alertmanager/slack_webhook_url when the container starts (it is never stored in git).
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: slack
+  group_by: [alertname, job, container]
+  group_wait: 10s        # send quickly (good for the demo)
+  group_interval: 1m
+  repeat_interval: 2h
+
+receivers:
+  - name: slack
+    slack_configs:
+      - api_url_file: /alertmanager/slack_webhook_url
+        send_resolved: true          # also post when the container is back UP
+        title: '{{ if eq .Status "firing" }}:red_circle: FIRING{{ else }}:large_green_circle: RESOLVED{{ end }}: {{ .CommonLabels.alertname }}'
+        text: |-
+          {{ range .Alerts }}*{{ .Annotations.summary }}*
+          {{ .Annotations.description }}
+          Severity: `{{ .Labels.severity }}`   Since: {{ .StartsAt.Format "15:04:05 UTC" }}
+          {{ end }}

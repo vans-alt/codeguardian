@@ -1,0 +1,72 @@
+# Alert rules. When a rule fires, Prometheus sends it to Alertmanager, which posts it to Slack.
+# "for:" is how long the problem must last before the alert fires (kept short for the demo).
+groups:
+  - name: containers
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"orchestrator|scanner-agent|validator-agent|report-agent|report-validator-agent|pr-gate-agent"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} is DOWN"
+          description: "Prometheus cannot reach {{ $labels.job }} ({{ $labels.instance }}) for 30 seconds. Check: docker compose ps / docker compose logs {{ $labels.job }}"
+
+      - alert: ContainerDown
+        expr: probe_success{job="container-probes"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.container }} is DOWN"
+          description: "Health check {{ $labels.instance }} has failed for 30 seconds. Check: docker compose ps / docker compose logs {{ $labels.container }}"
+
+      - alert: ContainerRestarting
+        expr: changes(container_start_time_seconds{name=~".+"}[10m]) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.name }} restarted more than 2 times in 10 minutes"
+          description: "The container keeps crashing. Check its logs in Kibana or with docker compose logs."
+
+  - name: codeguardian
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum by (job) (rate(http_requests_total{status="5xx"}[5m]))
+            / sum by (job) (rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }}: more than 5% of requests are failing (5xx)"
+          description: "Search Kibana for level : ERROR and service : {{ $labels.job }}, then open the trace_id in Jaeger."
+
+      - alert: ScansFailing
+        expr: sum(increase(cg_scans_total{status="failed"}[15m])) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 2 scans failed in the last 15 minutes"
+          description: "GET /scans/<scan_id> shows the error; Kibana: event : scan_failed"
+
+  - name: machine
+    rules:
+      - alert: HighCPU
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "VM CPU above 85% for 5 minutes"
+          description: "Check CPU by container on the Containers dashboard."
+
+      - alert: HighMemory
+        expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "VM memory above 90% for 5 minutes"
+          description: "Elasticsearch and Logstash use the most memory. Consider resizing the VM to Standard_B4ms."
+
+      - alert: DiskAlmostFull
+        expr: 1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "VM disk more than 85% full"
+          description: "Delete old log indices in Kibana (Stack Management -> Index Management) or run: docker system prune"

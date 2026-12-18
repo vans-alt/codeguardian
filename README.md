@@ -95,3 +95,59 @@ Interactive docs: `https://<orchestrator>/docs`.
   checkpoints switch to `langgraph-checkpoint-postgres`.
 - MCP SDK is pinned to 1.x (the FastMCP API in the project guide). MCP 2.x renamed it to `MCPServer`.
 - Container Apps ingress times out a single request at 240 s. Keep `MAX_LLM_FILES` moderate for large repos.
+
+## Monitoring with Prometheus and Grafana (Phase 16)
+
+`docker compose up -d --build` also starts the monitoring stack:
+
+| Container | Purpose | URL |
+|---|---|---|
+| prometheus | Collects `/metrics` from the orchestrator and the 5 agents every 15 s | `http://<host>:9090` |
+| grafana | Dashboard **CodeGuardian AI - Overview** (loaded automatically) | `http://<host>:3000` (user `admin`, password `GRAFANA_ADMIN_PASSWORD` in `.env`) |
+| node-exporter, cadvisor | VM and per-container CPU, memory and disk | internal |
+
+How the metrics are produced:
+- `common/metrics.py` adds `GET /metrics` to every FastAPI service: in `common/a2a.py` for the agents and in `services/orchestrator/main.py`.
+- Every `common.telemetry.event(...)` also updates Prometheus counters, so the agent code is unchanged:
+
+| Metric | Meaning |
+|---|---|
+| `cg_scans_total{mode,status}` | Finished scans (full/pr, ok/failed) |
+| `cg_scan_duration_seconds` | Request-to-publish time |
+| `cg_pr_decisions_total{decision}` | APPROVE / APPROVE_WITH_WARNINGS / BLOCK / FAIL_CLOSED / OVERRIDE |
+| `cg_findings_total`, `cg_validator_findings_total{result}`, `cg_report_validation_total{status}` | Quality of the agents' output |
+| `http_requests_total`, `http_request_duration_seconds` | Per-endpoint traffic, errors and latency |
+
+## Deploy on an Azure VM (Docker)
+
+1. Create an Ubuntu 24.04 VM (Standard_B2ms). Open inbound ports **22, 8080, 3000 and 9090**.
+2. Copy the project to the VM, leaving out `.venv`. From the folder above the repo, in Git Bash:
+   `tar --exclude=.venv --exclude=__pycache__ -czf - codeguardian-ai | ssh azureuser@<vm-ip> "tar -xzf - -C ~"`
+3. On the VM, install Docker: `curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER`, then log out and back in.
+4. On the VM: `cd ~/codeguardian-ai`. In `.env`, set `PUBLIC_BASE_URL=http://<vm-ip>:8080`. Then run `docker compose up -d --build`.
+5. Check:
+   - `http://<vm-ip>:8080/health`
+   - `http://<vm-ip>:9090/targets` (all targets UP)
+   - `http://<vm-ip>:3000` → Dashboards → CodeGuardian AI
+
+## Observability: logs (ELK), traces (Jaeger), container dashboard and Slack alerts
+
+| What | Tool | URL |
+|---|---|---|
+| Logs from every container, searchable | Filebeat → Logstash → Elasticsearch → **Kibana** | `http://<host>:5601` (Discover → *CodeGuardian logs*) |
+| One trace per scan across all agents | OpenTelemetry → **Jaeger** | `http://<host>:16686` |
+| Containers up/down, CPU, memory, restarts | **Grafana** → *CodeGuardian AI - Containers* | `http://<host>:3000` |
+| Alerts when a container goes down | Prometheus rules → **Alertmanager** → Slack | `http://<host>:9093` |
+
+- **Trace IDs:** every log line has `trace_id` and `span_id` (`common/telemetry.py`, `LOG_FORMAT=json`). `POST /scans` returns the `trace_id`. You can search it in Kibana (`trace_id : "<id>"`) or in Jaeger.
+- **Alert rules** are in `prometheus/alerts.yml`:
+  - `ServiceDown`: an agent's `/metrics` is unreachable for 30 s.
+  - `ContainerDown`: an MCP server or ELK/monitoring health check fails for 30 s.
+  - Also: restarts, 5xx rate, failed scans, CPU, memory and disk.
+- **Slack:** put the incoming-webhook URL in `.env` as `SLACK_WEBHOOK_URL=...`. Alertmanager posts infrastructure alerts;
+  the orchestrator (`common/alerting.py`) posts *scan failed* and *PR blocked* with the `trace_id` and links to Jaeger and Kibana.
+- **Full walkthrough and demo script:** [docs/OBSERVABILITY_DEMO.md](docs/OBSERVABILITY_DEMO.md).
+- **Before the first start on a VM:** run `sudo sysctl -w vm.max_map_count=262144` (Elasticsearch needs it). Also, 8 GB RAM is tight for the whole stack, so `Standard_B4ms` (16 GB) is recommended.
+- **Test:**
+  1. `docker compose stop scanner-agent`. After about 1 minute, a red FIRING message arrives in Slack.
+  2. `docker compose start scanner-agent`. A green RESOLVED message follows.

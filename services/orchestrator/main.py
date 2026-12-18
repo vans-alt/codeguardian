@@ -18,8 +18,9 @@ from pydantic import BaseModel, Field
 
 from common.config import get_settings
 from common.memory import MemoryStore
+from common.metrics import instrument
 from common.storage import read_report_file
-from common.telemetry import event, setup
+from common.telemetry import current_trace_id, event, setup
 from common.tools import call_tool
 
 from .graph import repo_key, resume_or_override, run_scan
@@ -27,6 +28,7 @@ from .webhook import DeliveryDeduper, parse_pull_request, verify_signature
 
 log = setup("orchestrator")
 app = FastAPI(title="CodeGuardian AI Orchestrator", version="1.0.0")
+instrument(app)  # Prometheus: GET /metrics
 _dedupe = DeliveryDeduper()
 _tasks: set[asyncio.Task] = set()
 CONTENT = {"report.html": "text/html; charset=utf-8", "report.pdf": "application/pdf", "report.json": "application/json"}
@@ -74,7 +76,8 @@ async def start_scan(req: ScanRequest) -> dict:
     _spawn(run_scan({"scan_id": scan_id, "mode": "full", "repo_url": req.repo_url, "ref": req.ref,
                      "repo": repo_key(req.repo_url)}))
     event("scan_requested", scan_id=scan_id, repo=req.repo_url)
-    return {"scan_id": scan_id, "status_url": f"/scans/{scan_id}"}
+    # trace_id: search it in Kibana (trace_id : "...") or open it in Jaeger to see every agent call
+    return {"scan_id": scan_id, "status_url": f"/scans/{scan_id}", "trace_id": current_trace_id()}
 
 
 @app.get("/scans/{scan_id}", dependencies=[Depends(require_api_key)])
@@ -117,7 +120,7 @@ async def github_webhook(request: Request) -> dict:
     _spawn(run_scan({"scan_id": scan_id, "mode": "pr", "repo_url": pr["clone_url"], "ref": pr["head_sha"],
                      "repo": pr["full_name"], "pr": pr}))
     event("pr_scan_requested", scan_id=scan_id, repo=pr["full_name"], pr=pr["number"])
-    return {"status": "accepted", "scan_id": scan_id}
+    return {"status": "accepted", "scan_id": scan_id, "trace_id": current_trace_id()}
 
 
 @app.post("/feedback", dependencies=[Depends(require_api_key)])

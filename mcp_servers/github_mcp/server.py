@@ -13,6 +13,9 @@ from mcp.server.fastmcp import FastMCP
 
 from common.config import get_settings
 
+from common.telemetry import serve_mcp, setup  # noqa: E402  JSON logs with trace ids (ELK)
+
+setup("github-mcp")
 mcp = FastMCP("github-mcp", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), stateless_http=True, json_response=True)
 
 API = os.getenv("GITHUB_API_URL", "https://api.github.com")
@@ -152,4 +155,4 @@ except Exception:  # pragma: no cover
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    serve_mcp(mcp)  # streamable HTTP; traced when OTEL_EXPORTER_OTLP_ENDPOINT is set

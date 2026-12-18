@@ -1,0 +1,41 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  # Traces: open a trace_id in Explore -> Jaeger
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+
+  # Logs from ELK, inside Grafana too (Explore -> Elasticsearch). Click a trace_id to open it in Jaeger.
+  - name: Elasticsearch logs
+    uid: elasticsearch
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    jsonData:
+      index: "codeguardian-logs-*"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: level
+      dataLinks:
+        - field: trace_id
+          datasourceUid: jaeger
+          url: "$${__value.raw}"
+
+  # Firing alerts (same alerts that go to Slack)
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    url: http://alertmanager:9093
+    jsonData:
+      implementation: prometheus

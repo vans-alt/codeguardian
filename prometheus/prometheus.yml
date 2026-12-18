@@ -1,0 +1,63 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Alerts are sent to Alertmanager, which posts them to Slack
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # ---- CodeGuardian services: /metrics (also tells us if they are UP) ----
+  - job_name: orchestrator
+    static_configs: [{ targets: ["orchestrator:8000"] }]
+  - job_name: scanner-agent
+    static_configs: [{ targets: ["scanner-agent:8000"] }]
+  - job_name: validator-agent
+    static_configs: [{ targets: ["validator-agent:8000"] }]
+  - job_name: report-agent
+    static_configs: [{ targets: ["report-agent:8000"] }]
+  - job_name: report-validator-agent
+    static_configs: [{ targets: ["report-validator-agent:8000"] }]
+  - job_name: pr-gate-agent
+    static_configs: [{ targets: ["pr-gate-agent:8000"] }]
+
+  # ---- Health probes for containers that have no /metrics ----
+  # The blackbox exporter calls each URL; probe_success = 0 means the container is down.
+  - job_name: container-probes
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://repo-mcp:8000/health
+          - http://analysis-mcp:8000/health
+          - http://github-mcp:8000/health
+          - http://elasticsearch:9200/_cluster/health
+          - http://kibana:5601/api/status
+          - http://logstash:9600/
+          - http://jaeger:16686/
+          - http://grafana:3000/api/health
+          - http://alertmanager:9093/-/healthy
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        regex: "http://([^:/]+).*"
+        target_label: container
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  # ---- The monitoring stack and the machine ----
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+  - job_name: node
+    static_configs: [{ targets: ["node-exporter:9100"] }]
+  - job_name: containers
+    static_configs: [{ targets: ["cadvisor:8080"] }]

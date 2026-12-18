@@ -1,0 +1,6 @@
+mcp<2        # the project document uses FastMCP from mcp 1.x
+
+# analysis-mcp also needs the scanners:
+semgrep
+bandit
+pip-audit

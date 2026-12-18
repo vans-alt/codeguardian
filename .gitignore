@@ -13,3 +13,10 @@ data-tests/
 work/
 work-tests/
 evaluation/results.csv
+# local secrets and scratch files
+azure-values.txt
+AzuriteConfig
+__azurite_db_table__.json
+report.json
+pr-report.json
+alertmanager/slack_webhook_url

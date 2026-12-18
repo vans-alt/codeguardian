@@ -16,3 +16,9 @@ evaluation
 tests
 docs
 infra
+azure-values.txt
+Azurite*
+__azurite*
+report.json
+grafana
+prometheus
